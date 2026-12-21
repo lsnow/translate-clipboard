@@ -13,18 +13,10 @@ export function writeConfig(settings, key, configs) {
     for (const [provider, config] of Object.entries(configs)) {
         const endpoint = new GLib.Variant('s', config.endpoint);
         const model = new GLib.Variant('s', config.model);
-        const temperature = GLib.Variant.new_double(config.temperature);
-        const topP = GLib.Variant.new_double(config.topP);
-        const topK = GLib.Variant.new_uint32(config.topK);
-        const minP = GLib.Variant.new_double(config.minP);
         const prompt = new GLib.Variant('s', config.prompt);
         const variantObject = {
             endpoint: endpoint,
             model: model,
-            temperature: temperature,
-            topP: topP,
-            topK: topK,
-            minP: minP,
             prompt: prompt
         };
         packed[provider] = new GLib.Variant('a{sv}', variantObject);
@@ -53,7 +45,10 @@ export function storeApiKey(settings, provider, apikey, onError) {
             null, null
         );
     } catch (e) {
-        onError(`Failed to store apikey for ${provider}: ${e.message}`);
+        if (onError)
+            onError(`Failed to store apikey for ${provider}: ${e.message}`);
+        else
+            console.debug(`Failed to store apikey for ${provider}: ${e.message}`);
     }
 }
 
@@ -81,7 +76,7 @@ export function getApiKey(settings, provider, onComplete, onError) {
         if (onError)
             onError(`Failed to get apikey for ${provider}: ${e.message}`);
         else
-            log(`Failed to get apikey for ${provider}: ${e.message}`);
+            console.debug(`Failed to get apikey for ${provider}: ${e.message}`);
     }
 }
 
@@ -106,6 +101,6 @@ export function removeApiKey(settings, provider, onComplete) {
             }
         );
     } catch (e) {
-        log(`Failed to rm apikey for ${provider}: ${e.message}`);
+        console.debug(`Failed to rm apikey for ${provider}: ${e.message}`);
     }
 }

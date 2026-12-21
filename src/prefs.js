@@ -8,11 +8,16 @@ import Gtk from 'gi://Gtk';
 import Adw from 'gi://Adw';
 import {ExtensionPreferences, gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-import {providers as Providers} from './src/llm.js';
-import * as Voices from './src/config/voices.js';
-import * as Utils from './src/utils.js';
-import {Fields, defaultConfig} from './src/config/constants.js';
-import * as Languages from './src/languages.js';
+import * as Voices from './config/voices.js';
+import {Fields, defaultConfig} from './config/constants.js';
+import {providers as Providers} from './llm.js';
+import * as Utils from './utils.js';
+import * as Languages from './languages.js';
+
+const SOURCE_URL = 'https://github.com/lsnow/translate-clipboard';
+const ISSUES_URL = `${SOURCE_URL}/issues`;
+const LICENSE_URL = `${SOURCE_URL}/blob/main/LICENSE`;
+const EXTENSION_PAGE_URL = 'https://extensions.gnome.org/extension/4097/translate-clipboard/';
 
 class GeneralPage extends Adw.PreferencesPage {
     static {
@@ -306,29 +311,25 @@ class GeneralPage extends Adw.PreferencesPage {
     }
 
     _addLanguageSettingsRow(){
-        // 创建语言列表
         const langList = new Gtk.StringList();
         const langCodes = [];
-        
-        // 添加 "Auto" 选项（用于源语言和主要目标语言）
+
         langList.append(_('Auto'));
         langCodes.push('auto');
-        
-        // 添加所有语言
+
         const isoLangs = Languages.isoLangs;
         const sortedKeys = Object.keys(isoLangs).sort((a, b) => {
-            const nameA = isoLangs[a].name.toLowerCase();
-            const nameB = isoLangs[b].name.toLowerCase();
+            const nameA = isoLangs[a].nativeName.toLowerCase();
+            const nameB = isoLangs[b].nativeName.toLowerCase();
             return nameA.localeCompare(nameB);
         });
-        
+
         for (const langCode of sortedKeys) {
             const lang = isoLangs[langCode];
-            langList.append(`${lang.name} (${langCode})`);
+            langList.append(`${lang.nativeName} (${langCode})`);
             langCodes.push(langCode);
         }
-        
-        // 源语言设置
+
         let fromRow = new Adw.ComboRow({
             title: _('Source language'),
             subtitle: _('Language code (e.g., en, zh, auto for auto-detect)')
@@ -336,7 +337,7 @@ class GeneralPage extends Adw.PreferencesPage {
         fromRow.set_model(langList);
         this._miscGroup.add(fromRow);
         this._onLanguageChanged(fromRow, Fields.FROM, langCodes, true);
-        
+
         this._settings.connect('changed::' + Fields.FROM, (settings, key) => {
             this._onLanguageChanged(fromRow, Fields.FROM, langCodes, true);
         });
@@ -347,7 +348,6 @@ class GeneralPage extends Adw.PreferencesPage {
             }
         });
 
-        // 主要目标语言设置
         let toPrimaryRow = new Adw.ComboRow({
             title: _('Primary target language'),
             subtitle: _('Primary target language code (higher priority)')
@@ -355,7 +355,7 @@ class GeneralPage extends Adw.PreferencesPage {
         toPrimaryRow.set_model(langList);
         this._miscGroup.add(toPrimaryRow);
         this._onLanguageChanged(toPrimaryRow, Fields.TO_PRIMARY, langCodes, true);
-        
+
         this._settings.connect('changed::' + Fields.TO_PRIMARY, (settings, key) => {
             this._onLanguageChanged(toPrimaryRow, Fields.TO_PRIMARY, langCodes, true);
         });
@@ -366,21 +366,18 @@ class GeneralPage extends Adw.PreferencesPage {
             }
         });
 
-        // 次要目标语言设置（包含 "None" 选项）
         const secondaryLangList = new Gtk.StringList();
         const secondaryLangCodes = [];
         
-        // 添加 "None" 选项
         secondaryLangList.append(_('None'));
         secondaryLangCodes.push('');
         
-        // 添加所有语言（不包括 "Auto"）
         for (const langCode of sortedKeys) {
             const lang = isoLangs[langCode];
             secondaryLangList.append(`${lang.name} (${langCode})`);
             secondaryLangCodes.push(langCode);
         }
-        
+
         let toSecondaryRow = new Adw.ComboRow({
             title: _('Secondary target language'),
             subtitle: _('Secondary target language code (lower priority, optional)')
@@ -404,13 +401,10 @@ class GeneralPage extends Adw.PreferencesPage {
         const currentValue = this._settings.get_string(field) || (hasAuto ? 'auto' : '');
         let index = langCodes.indexOf(currentValue);
         if (index === -1) {
-            // 如果找不到，尝试查找默认值
             if (hasAuto && currentValue === '') {
                 index = langCodes.indexOf('auto');
-            } else if (!hasAuto && currentValue === 'auto') {
-                index = 0; // 选择 "None"
             } else {
-                index = 0; // 默认选择第一个
+                index = 0;
             }
         }
         if (index >= 0 && index < langCodes.length) {
@@ -431,7 +425,7 @@ class AiPage extends Adw.PreferencesPage {
             name: 'LLM'
         });
         this._settings = settings;
-        // Create widget for setting provider, model, apikey, temperature, TopP, TopK, MinP, prompt
+        // Create widget for setting provider, model, apikey, prompt
         this._aiGroup = new Adw.PreferencesGroup();
         this.add(this._aiGroup);
 
@@ -501,67 +495,11 @@ class AiPage extends Adw.PreferencesPage {
         this._aiGroup.add(apiKeyRow);
         this._apiKeyRow = apiKeyRow;
 
-        // Temperature
-        const temperature = new Adw.SpinRow({
-            title: _('Temperature'),
-            digits: 2,
-            adjustment: new Gtk.Adjustment({
-                value: 0.70,
-                lower: 0.0,
-                upper: 2.0,
-                step_increment: 0.01
-            })
-        });
-        this._aiGroup.add(temperature);
-        this._temperatureRow = temperature;
-
-        // TopP
-        const topP = new Adw.SpinRow({
-            title: _('TopP'),
-            digits: 2,
-            adjustment: new Gtk.Adjustment({
-                value: 0.90,
-                lower: 0.0,
-                upper: 2.0,
-                step_increment: 0.01
-            })
-        });
-        this._aiGroup.add(topP);
-        this._topPRow = topP;
-
-        // TopK
-        const topK = new Adw.SpinRow({
-            title: _('TopK'),
-            adjustment: new Gtk.Adjustment({
-                value: 20,
-                lower: 0,
-                upper: 50,
-                step_increment: 1
-            })
-        });
-        this._aiGroup.add(topK);
-        this._topKRow = topK;
-
-        // MinP
-        const minP = new Adw.SpinRow({
-            title: _('MinP'),
-            digits: 2,
-            adjustment: new Gtk.Adjustment({
-                value: 0.0,
-                lower: 0.0,
-                upper: 2.0,
-                step_increment: 0.01
-            })
-        });
-        this._aiGroup.add(minP);
-        this._minPRow = minP;
-
+        // Prompt.
         this._extraGroup = new Adw.PreferencesGroup({
             title: _('Prompt template'),
         });
         this.add(this._extraGroup);
-
-        // Prompt.
         const promptScrolled = new Gtk.ScrolledWindow({
             height_request: 100,
             hexpand: false,
@@ -641,10 +579,6 @@ class AiPage extends Adw.PreferencesPage {
                 Utils.storeApiKey(schema, this._provider, apiKey);
             });
         });
-        this._temperatureRow.connect('changed', (row) => { this._writeSettings(); });
-        this._topPRow.connect('changed', (row) => { this._writeSettings(); });
-        this._topKRow.connect('changed', (row) => { this._writeSettings(); });
-        this._minPRow.connect('changed', (row) => { this._writeSettings(); });
         this._promptBuffer.connect('changed', () => { this._writeSettings(); });
 
         this._resetEndpoint.connect('clicked', () => {
@@ -676,10 +610,6 @@ class AiPage extends Adw.PreferencesPage {
         const params = {
             endpoint: this._endpointRow.get_text(),
             model: this._modelRow.get_text(),
-            temperature: this._temperatureRow.get_value(),
-            topP: this._topPRow.get_value(),
-            topK: this._topKRow.get_value(),
-            minP: this._minPRow.get_value(),
             prompt: text,
         };
         configs[this._provider] = params;
@@ -696,10 +626,6 @@ class AiPage extends Adw.PreferencesPage {
         const params = configs[this._provider] ?? {};
         const endpoint = params.endpoint || Providers[this._provider].endpoint;
         const model = params.model || Providers[this._provider].models[0] || '';
-        const temperature = params.temperature ?? defaultConfig.temperature;
-        const topP = params.topP ?? defaultConfig.topP;
-        const topK = params.topK ?? defaultConfig.topK;
-        const minP = params.minP ?? defaultConfig.minP;
         const prompt = params.prompt ?? defaultConfig.prompt;
 
         const schema = this._settings.schema_id;
@@ -715,10 +641,6 @@ class AiPage extends Adw.PreferencesPage {
 
         this._endpointRow.set_text(endpoint);
         this._modelRow.set_text(model);
-        this._temperatureRow.set_value(temperature);
-        this._topPRow.set_value(topP);
-        this._topKRow.set_value(topK);
-        this._minPRow.set_value(minP);
         this._promptBuffer.set_text(prompt, -1);
 
         const signupUri = Providers[this._provider].signup;
@@ -729,6 +651,60 @@ class AiPage extends Adw.PreferencesPage {
             this._signupButton.set_sensitive(false);
             this._signupButton.set_uri('');
         }
+    }
+}
+
+class AboutPage extends Adw.PreferencesPage {
+    static {
+        GObject.registerClass(this);
+    }
+
+    _init(metadata) {
+        super._init({
+            title: _('About'),
+            icon_name: 'help-about-symbolic',
+            name: 'AboutPage'
+        });
+        this._metadata = metadata ?? {};
+
+        const aboutGroup = new Adw.PreferencesGroup({
+            title: this._metadata.name || _('Translate clipboard'),
+            description: _('Translate clipboard text.')
+        });
+        this.add(aboutGroup);
+
+        this._addInfoRow(aboutGroup, _('Privacy Notice'), _('This extension needs clipboard access and may send clipboard contents to third-party translation, text-to-speech, or LLM services.'));
+
+        const linksGroup = new Adw.PreferencesGroup();
+        this.add(linksGroup);
+
+        const sourceUrl = this._metadata.url || SOURCE_URL;
+        this._addLinkRow(linksGroup, _('Extension Page'), EXTENSION_PAGE_URL);
+        this._addLinkRow(linksGroup, _('Source Code'), sourceUrl);
+        this._addLinkRow(linksGroup, _('Report an Issue'), ISSUES_URL);
+        this._addLinkRow(linksGroup, _('License'), LICENSE_URL, _('GNU General Public License v3.0'));
+    }
+
+    _addInfoRow(group, title, value) {
+        const row = new Adw.ActionRow({
+            title,
+            subtitle: value
+        });
+        group.add(row);
+    }
+
+    _addLinkRow(group, title, uri, subtitle = uri) {
+        const row = new Adw.ActionRow({
+            title,
+            subtitle
+        });
+        const linkButton = new Gtk.LinkButton({
+            uri,
+            label: _('Open'),
+            valign: Gtk.Align.CENTER
+        });
+        row.add_suffix(linkButton);
+        group.add(row);
     }
 }
 
@@ -743,8 +719,10 @@ export default class TranslateClipboardExtensionPreferences extends ExtensionPre
         const settings = this.getSettings();
         const generalPage = new GeneralPage(settings);
         const aiPage = new AiPage(settings);
+        const aboutPage = new AboutPage(this.metadata);
 
         window.add(generalPage);
         window.add(aiPage);
+        window.add(aboutPage);
     }
 }

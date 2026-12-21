@@ -1,11 +1,10 @@
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Gio from 'gi://Gio';
-import Soup from 'gi://Soup?version=3.0';
+import Soup from 'gi://Soup';
 
 import * as Languages from './languages.js';
 import * as Utils from './utils.js';
-const ByteArray = imports.byteArray;
 
 export const providers = {
     /*
@@ -30,21 +29,32 @@ export const providers = {
     "openrouter": {
         name: "OpenRouter",
         models: [
-            "google/gemini-2.5-flash-preview-05-20",
-            "deepseek/deepseek-chat-v3-0324:free",
-            "google/gemini-2.5-pro-preview",
-            "deepseek/deepseek-r1",
+            "google/gemini-3.1-flash-lite",
+            "google/gemini-3.5-flash",
+            "~google/gemini-pro-latest",
+            "~google/gemini-flash-latest",
+            "google/gemma-4-26b-a4b-it:free",
+            "deepseek/deepseek-v4-flash",
+            "deepseek/deepseek-v4-pro",
+            "openai/gpt-chat-latest",
+            "~openai/gpt-latest",
+            "openai/gpt-5.4-nano",
+            "x-ai/grok-4.3",
+            "anthropic/claude-opus-4.8-fast",
             "anthropic/claude-sonnet-4",
             "anthropic/claude-opus-4",
-            "anthropic/claude-3.7-sonnet:beta", // $3/15
-            "anthropic/claude-3.7-sonnet", // $3/15
-            "anthropic/claude-3.5-sonnet", // $3/15
-            "openai/o3-mini",
-            "openai/o3",
-            "openai/o3-mini-high",
-            "openai/gpt-4o-mini",
-            "openai/gpt-4o",
-            "qwen/qwq-32b:free",
+            "anthropic/claude-3.7-sonnet",
+            "anthropic/claude-3.5-sonnet",
+            "moonshotai/kimi-k2.6",
+            "~moonshotai/kimi-latest",
+            "z-ai/glm-5.1",
+            "qwen/qwen3.6-flash",
+            "qwen/qwen3.7-plus",
+            "qwen/qwen3.5-flash-02-23",
+            "minimax/minimax-m3",
+            "stepfun/step-3.7-flash",
+            "xiaomi/mimo-v2.5",
+            "xiaomi/mimo-v2.5-pro",
         ],
         endpoint: "https://openrouter.ai/api/v1/chat/completions",
         getUrl: function (endpoint) {
@@ -59,10 +69,12 @@ export const providers = {
     "gemini": {
         name: "Google Gemini",
         models: [
-            "gemini-2.0-flash",
-            "gemini-1.5-flash",
-            "gemini-1.5-pro",
-            "gemini-1.0-pro"
+            "gemini-3.1-pro-preview",
+            "gemini-3.5-flash",
+            "gemini-2.5-flash",
+            "gemini-2.5-pro",
+            "gemini-3-flash-preview",
+            "gemini-3.1-flash-lite"
         ],
         endpoint: "",
         getUrl: function (endpoint, model, api_key) {
@@ -98,8 +110,8 @@ export const providers = {
         }
     },
     "deepseek": {
-        name: "DeekSeek",
-        models: ['deepseek-chat', 'deepseek-reasoner'],
+        name: "DeepSeek",
+        models: ['deepseek-v4-flash', 'deepseek-v4-pro'],
         endpoint: "https://api.deepseek.com/chat/completions",
         signup: "https://platform.deepseek.com/api_keys",
         getApiKey: function () {
@@ -181,10 +193,6 @@ export var AiTranslator = GObject.registerClass({
             this._schema = params.schema;
             this._endpoint = params.endpoint;
             this._model = params.model;
-            this._temperature = params.temperature;
-            this._top_p = params.topP;
-            this._top_k = params.topK;
-            this._min_p = params.minP;
             this._prompt = params.prompt;
         }
         if (!this._provider)
@@ -244,12 +252,16 @@ export var AiTranslator = GObject.registerClass({
     }
 
     translate(from, to, proxy, text) {
-        let session = new Soup.Session();
+        if (!this._session)
+            this._session = new Soup.Session();
+        else
+            this._session.abort();
+
         //session.set_timeout(10);
         if ((proxy != null) && (proxy != '')) {
             let proxyResolver = Gio.SimpleProxyResolver.new(proxy, null);
             if (proxyResolver)
-                session.set_proxy_resolver(proxyResolver);
+                this._session.set_proxy_resolver(proxyResolver);
             else
                 this.emit('error', 'Invalid proxy protocol');
         }
@@ -265,11 +277,11 @@ export var AiTranslator = GObject.registerClass({
                 }
                 request.request_headers.append('Authorization', `Bearer ${_apiKey}`);
                 request.request_headers.append('Content-type', 'application/json');
-                let bytes = GLib.Bytes.new(ByteArray.fromString(this._buildMessageBody(from, to, text)));
+                let bytes = GLib.Bytes.new(new TextEncoder().encode(this._buildMessageBody(from, to, text)));
                 request.set_request_body_from_bytes('application/json', bytes);
 
                 try {
-                    session.send_and_read_async(request, GLib.PRIORITY_DEFAULT, null,
+                    this._session.send_and_read_async(request, GLib.PRIORITY_DEFAULT, null,
                         (session, result, error) => {
                             if (error) {
                                 this.emit('error', 'Failed to connect: ' + error.message);
@@ -320,16 +332,9 @@ export var AiTranslator = GObject.registerClass({
             this.emit('error', error.message);
         }
     }
+
+    cleanup() {
+        if (this._session)
+            this._session.abort();
+    }
 });
-
-let params = {
-    provider: 'openrouter',
-    model: 'deepseek/deepseek-chat-v3-0324:free'
-};
-
-/*
-var loop = GLib.MainLoop.new(null, false);
-const test = new AiTranslator(params);
-test.translate('auto', 'zh', null, 'autograd');
-loop.run();
-*/
