@@ -3,6 +3,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Pango from 'gi://Pango';
 import Clutter from 'gi://Clutter';
+import Cogl from 'gi://Cogl';
 import Graphene from 'gi://Graphene';
 import St from 'gi://St';
 import Meta from 'gi://Meta';
@@ -11,6 +12,8 @@ import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { gettext as _ } from 'resource:///org/gnome/shell/extensions/extension.js';
 
+import { PACKAGE_VERSION } from 'resource:///org/gnome/shell/misc/config.js';
+import { ModalDialog } from 'resource:///org/gnome/shell/ui/modalDialog.js';
 import { Button } from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as Util from 'resource:///org/gnome/shell/misc/util.js';
@@ -25,6 +28,63 @@ import { Fields, defaultConfig } from './config/constants.js';
 import { TranslateWindow } from './TranslateWindow.js';
 
 const IndicatorName = 'Translate Clipboard';
+const QR_SIZE = 320;
+
+async function generateJsQr(text) {
+    const { qrcodegen } = await import('./vendor/qrcodegen.js');
+    const { QrCode } = qrcodegen;
+    const code = QrCode.encodeText(text, QrCode.Ecc.LOW);
+    // Include the four-module white margin required by QR scanners.
+    const size = code.size + 8;
+    const pixels = new Uint8Array(size * size * 4).fill(255);
+    for (let y = 0; y < code.size; y++) {
+        for (let x = 0; x < code.size; x++) {
+            if (code.getModule(x, y)) {
+                const offset = ((y + 4) * size + x + 4) * 4;
+                pixels.fill(0, offset, offset + 3);
+            }
+        }
+    }
+    return [new GLib.Bytes(pixels), size];
+}
+
+async function generateNativeQr(text) {
+    const { default: GnomeQR } = await import('gi://GnomeQR?version=4.0');
+    return new Promise((resolve, reject) => {
+        GnomeQR.generate_qr_code_async(text, 0, null, null,
+            GnomeQR.PixelFormat.RGBA_8888, GnomeQR.EccLevel.LOW, null, (_source, result) => {
+                try {
+                    resolve(GnomeQR.generate_qr_code_finish(result));
+                } catch (error) {
+                    reject(error);
+                }
+            });
+    });
+}
+
+async function createQrCode(text) {
+    if (parseInt(PACKAGE_VERSION, 10) >= 51) {
+        const shellQr = await import('resource:///org/gnome/shell/ui/qrCode.js').catch(() => null);
+        if (shellQr)
+            return new shellQr.QrCode({ text, width: QR_SIZE, x_align: Clutter.ActorAlign.CENTER });
+    }
+
+    const [pixels, size] = await generateNativeQr(text).catch(() => generateJsQr(text));
+    const content = St.ImageContent.new_with_preferred_size(size, size);
+    const context = global.stage.context.get_backend().get_cogl_context();
+    content.set_bytes(context, pixels, Cogl.PixelFormat.RGBA_8888, size, size, size * 4);
+    return new St.Bin({
+        x_align: Clutter.ActorAlign.CENTER,
+        style: 'background-color: white; padding: 20px;',
+        child: new Clutter.Actor({
+            content,
+            width: QR_SIZE,
+            height: QR_SIZE,
+            minification_filter: Clutter.ScalingFilter.NEAREST,
+            magnification_filter: Clutter.ScalingFilter.NEAREST,
+        }),
+    });
+}
 
 export const TcIndicator = GObject.registerClass(
     class TcIndicator extends Button {
@@ -95,6 +155,8 @@ export const TcIndicator = GObject.registerClass(
 
             this.menu.addMenuItem(keybind);
 
+            this.menu.addAction(_('Generate QR Code from Clipboard'), () => this._showQrCode());
+
             let settingsItem = new PopupMenu.PopupMenuItem('Settings');
             this.menu.addMenuItem(settingsItem);
             settingsItem.connect('activate', this._openPrefs.bind(this));
@@ -130,6 +192,8 @@ export const TcIndicator = GObject.registerClass(
         destroy() {
             this._removeKeybindings();
             this._selection.disconnect(this._ownerChangedId);
+            this._clipboard = null;
+            this._qrDialog?.close();
             this._settings.disconnect(this._settingsChangedId);
             if (this._translateWindow) {
                 this._translateWindow.destroy();
@@ -138,6 +202,45 @@ export const TcIndicator = GObject.registerClass(
             this._tts.cleanup();
 
             super.destroy();
+        }
+
+        _showQrCode() {
+            this._clipboard.get_text(St.ClipboardType.CLIPBOARD, async (_clipboard, text) => {
+                if (!this._clipboard || this._qrDialog)
+                    return;
+                if (!text) {
+                    notify(IndicatorName, _('The clipboard contains no text.'));
+                    return;
+                }
+                // Version 40, low error correction, byte mode.
+                if (text.length > 2953 || new TextEncoder().encode(text).length > 2953) {
+                    notify(IndicatorName, _('The clipboard text is too long for a QR code.'));
+                    return;
+                }
+
+                let code;
+                try {
+                    code = await createQrCode(text);
+                } catch (error) {
+                    if (this._clipboard)
+                        notify(IndicatorName, _('Could not display the QR code.'));
+                    return;
+                }
+                if (!this._clipboard || this._qrDialog) {
+                    code.destroy();
+                    return;
+                }
+
+                const dialog = new ModalDialog({ shouldFadeOut: false });
+                this._qrDialog = dialog;
+                dialog.connect('destroy', () => { this._qrDialog = null; });
+                dialog.contentLayout.add_child(code);
+                dialog.addButton({ label: _('Close'), key: Clutter.KEY_Escape, action: () => dialog.close() });
+                if (!dialog.open()) {
+                    dialog.destroy();
+                    notify(IndicatorName, _('Could not display the QR code.'));
+                }
+            });
         }
 
         _openPrefs() {

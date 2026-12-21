@@ -253,6 +253,26 @@ msgstr ""
 msgid "Open"
 msgstr ""
 
+#: src/TcIndicator.js:158
+msgid "Generate QR Code from Clipboard"
+msgstr "クリップボードからQRコードを生成"
+
+#: src/TcIndicator.js:212
+msgid "The clipboard contains no text."
+msgstr "クリップボードにテキストがありません。"
+
+#: src/TcIndicator.js:217
+msgid "The clipboard text is too long for a QR code."
+msgstr "クリップボードのテキストが長すぎてQRコードを生成できません。"
+
+#: src/TcIndicator.js:226 src/TcIndicator.js:241
+msgid "Could not display the QR code."
+msgstr "QRコードを表示できませんでした。"
+
+#: src/TcIndicator.js:238
+msgid "Close"
+msgstr "閉じる"
+
 #: src/TcIndicator.js:65
 msgid "Monitor the clipboard"
 msgstr ""

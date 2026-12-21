@@ -11,6 +11,7 @@ build: clean
 			--extra-source=../LICENSE \
 			--extra-source=../icons \
 			--extra-source=./config \
+			--extra-source=./vendor \
 			--extra-source=./extension.js \
 			--extra-source=./prefs.js \
 			--extra-source=./TcIndicator.js \

@@ -253,6 +253,26 @@ msgstr ""
 msgid "Open"
 msgstr ""
 
+#: src/TcIndicator.js:158
+msgid "Generate QR Code from Clipboard"
+msgstr "클립보드 내용으로 QR 코드 생성"
+
+#: src/TcIndicator.js:212
+msgid "The clipboard contains no text."
+msgstr "클립보드에 텍스트가 없습니다."
+
+#: src/TcIndicator.js:217
+msgid "The clipboard text is too long for a QR code."
+msgstr "클립보드의 텍스트가 너무 길어 QR 코드를 생성할 수 없습니다."
+
+#: src/TcIndicator.js:226 src/TcIndicator.js:241
+msgid "Could not display the QR code."
+msgstr "QR 코드를 표시할 수 없습니다."
+
+#: src/TcIndicator.js:238
+msgid "Close"
+msgstr "닫기"
+
 #: src/TcIndicator.js:65
 msgid "Monitor the clipboard"
 msgstr ""
